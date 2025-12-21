@@ -9,7 +9,6 @@ import sys
 import os
 
 from model import EGATLinkPredictor
-from feature_extractor import NetworkFeatureExtractor
 
 class Science4CastDataset(Dataset):
     """Dataset for Science4Cast preprocessed data."""
@@ -74,46 +73,35 @@ def collate_fn(batch):
     else:
         return node_pairs, labels
 
-def train_epoch(model, dataloader, optimizer, criterion, device, use_features=True):
+def train_epoch(model, dataloader, optimizer, criterion, device):
     model.train()
     total_loss = 0
     
     for batch in dataloader:
-        if use_features:
-            node_pairs, features, labels = batch
-            node_pairs, features, labels = node_pairs.to(device), features.to(device), labels.to(device)
-            
-            optimizer.zero_grad()
-            preds, _ = model(node_pairs, features)
-            loss = criterion(preds, labels)
-        else:
-            node_pairs, labels = batch
-            node_pairs, labels = node_pairs.to(device), labels.to(device)
-            
-            optimizer.zero_grad()
-            preds, _ = model(node_pairs)
-            loss = criterion(preds, labels)
+    
+        node_pairs, labels = batch
+        node_pairs, labels = node_pairs.to(device), labels.to(device)
         
+        optimizer.zero_grad()
+        preds, _ = model(node_pairs)
+        loss = criterion(preds, labels)
+    
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
     
     return total_loss / len(dataloader)
 
-def evaluate_auc(model, dataloader, device, use_features=True):
+def evaluate_auc(model, dataloader, device):
     model.eval()
     all_preds, all_labels = [], []
     
     with torch.no_grad():
         for batch in dataloader:
-            if use_features:
-                node_pairs, features, labels = batch
-                node_pairs, features, labels = node_pairs.to(device), features.to(device), labels.to(device)
-                preds, _ = model(node_pairs, features)
-            else:
-                node_pairs, labels = batch
-                node_pairs, labels = node_pairs.to(device), labels.to(device)
-                preds, _ = model(node_pairs)
+
+            node_pairs, labels = batch
+            node_pairs, labels = node_pairs.to(device), labels.to(device)
+            preds, _ = model(node_pairs)
             
             all_preds.extend(preds.cpu().numpy())
             all_labels.extend(labels.cpu().numpy())
@@ -121,8 +109,7 @@ def evaluate_auc(model, dataloader, device, use_features=True):
     auc = roc_auc_score(all_labels, all_preds)
     return auc
 
-def train_model(model, train_loader, val_loader, epochs=50, lr=3e-4, 
-                use_features=True, device='cuda'):
+def train_model(model, train_loader, val_loader, epochs=50, lr=3e-4,  device='cuda'):
     model = model.to(device)
     optimizer = optim.Adam(model.parameters(), lr=lr)
     criterion = nn.BCELoss()
@@ -132,10 +119,10 @@ def train_model(model, train_loader, val_loader, epochs=50, lr=3e-4,
     
     for epoch in range(epochs):
         # Training
-        train_loss = train_epoch(model, train_loader, optimizer, criterion, device, use_features)
+        train_loss = train_epoch(model, train_loader, optimizer, criterion, device)
         
         # Validation
-        val_auc = evaluate_auc(model, val_loader, device, use_features)
+        val_auc = evaluate_auc(model, val_loader, device)
         
         # Record history
         history['train_loss'].append(train_loss)
@@ -160,18 +147,17 @@ def train_model(model, train_loader, val_loader, epochs=50, lr=3e-4,
     print(f"\nTraining finished. Best Val AUC: {best_auc:.4f}")
     return model, history
 
-def main(pkl_file_path, use_features=True):
+def main(pkl_file_path):
     """
     Main training pipeline.
     
     Args:
         pkl_file_path: Path to preprocessed .pkl file
-        use_features: Whether to use network features (True) or embeddings only (False)
     """
     print(f"Loading data from: {pkl_file_path}")
     
     # Load dataset
-    dataset = Science4CastDataset(pkl_file_path, extract_features=use_features)
+    dataset = Science4CastDataset(pkl_file_path)
     
     # Split into train/val
     n_samples = len(dataset)
@@ -194,26 +180,15 @@ def main(pkl_file_path, use_features=True):
     print(f"Train samples: {len(train_dataset)}")
     print(f"Val samples: {len(val_dataset)}")
     
-    # Initialize model
-    if use_features:
-        model = EGATLinkPredictor(
-            num_nodes=64719,
-            embedding_dim=64,
-            hidden_dim=128,
-            n_heads=4,
-            dropout=0.3,
-            use_node_features=True,
-            node_feature_dim=15  # 15 network features
-        )
-    else:
-        model = EGATLinkPredictor(
-            num_nodes=64719,
-            embedding_dim=128,
-            hidden_dim=256,
-            n_heads=4,
-            dropout=0.3,
-            use_node_features=False
-        )
+
+    model = EGATLinkPredictor(
+        num_nodes=64719,
+        embedding_dim=128,
+        hidden_dim=256,
+        n_heads=4,
+        dropout=0.3,
+        use_node_features=False
+    )
     
     print(f"Model initialized with {sum(p.numel() for p in model.parameters()):,} parameters")
     
@@ -225,7 +200,6 @@ def main(pkl_file_path, use_features=True):
         model, train_loader, val_loader,
         epochs=50,
         lr=3e-4,
-        use_features=use_features,
         device=device
     )
     
@@ -260,8 +234,7 @@ if __name__ == "__main__":
         print(f"File not found: {pkl_path}")
         sys.exit(1)
     
-    # Train with features (recommended for best performance)
-    model, history = main(pkl_path, use_features=False)
+    model, history = main(pkl_path)
     
     print("\nTraining completed successfully!")
     print(f"Final validation AUC: {history['val_auc'][-1]:.4f}")
