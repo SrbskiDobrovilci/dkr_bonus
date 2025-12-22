@@ -136,7 +136,7 @@ Unlike original Science4Cast methods that used handcrafted network features, our
 ### Performance Metrics
 | Metric | Our EGAT | Best Science4Cast Model (M1) | Pure ML Methods |
 |--------|----------|------------------------------|------------------|
-| AUC (δ=3, c=0) | 0.88 | 0.952 | 0.60-0.75 |
+| AUC | 0.88 | 0.952 | 0.60-0.75 |
 | Training Time | 2-3 hours | 4-6 hours | 1-2 hours |
 | Parameters | ~10M | ~15M | 5-20M |
 | Explainability | High | Low | Medium |
